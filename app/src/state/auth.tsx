@@ -3,13 +3,15 @@ import * as Google from "expo-auth-session/providers/google";
 import * as WebBrowser from "expo-web-browser";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Platform } from "react-native";
+import { getApiUrl, getGoogleWebClientId } from "../config/runtimeConfig";
 import { useToast } from "./toast";
 import type { User } from "../types";
 
 WebBrowser.maybeCompleteAuthSession();
 
 const STORAGE_KEY = "tcg-auth-session";
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000";
+const API_URL = getApiUrl();
+const GOOGLE_WEB_CLIENT_ID = getGoogleWebClientId();
 
 // Google's Android/iOS OAuth clients inherently trust a redirect whose
 // scheme is this exact reversed-client-ID form — no extra Console toggle
@@ -55,7 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const nativeRedirectUri = nativeGoogleRedirectUri();
   const [, response, promptAsync] = Google.useIdTokenAuthRequest(
     {
-      webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+      webClientId: GOOGLE_WEB_CLIENT_ID,
       iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
       androidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID,
     },
@@ -63,7 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const isGoogleConfigured = !!(
-    process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
+    GOOGLE_WEB_CLIENT_ID ||
     process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ||
     process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID
   );

@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getApiUrl } from "../config/runtimeConfig";
 import { useAuth } from "../state/auth";
 import { useToast } from "../state/toast";
 import type { EventType, Game, SearchMeta, TcgEvent, Trip, User } from "../types";
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:4000";
+const API_URL = getApiUrl();
 
 export interface EventFilters {
   games?: Game[];

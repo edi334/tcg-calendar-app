@@ -5,7 +5,8 @@ export type EventType =
   | "rcq"
   | "store_championship"
   | "skirmish"
-  | "pro_quest";
+  | "pro_quest"
+  | "battlegrounds";
 
 export interface TcgEvent {
   id: string;
@@ -61,4 +62,5 @@ export const EVENT_TYPE_LABELS: Record<EventType, string> = {
   store_championship: "Store Championship",
   skirmish: "Skirmish",
   pro_quest: "Pro Quest",
+  battlegrounds: "Battlegrounds",
 };

@@ -13,15 +13,29 @@ function todayKey(): string {
 }
 
 export default function CalendarScreen() {
-  const { games, types } = useFilters();
+  const { games, types, excludedCountries } = useFilters();
   const { data, isLoading, isError } = useEvents({ games, types });
   const [selectedDate, setSelectedDate] = useState(todayKey());
   const [sheetOpen, setSheetOpen] = useState(false);
   const { colors } = useTheme();
 
+  // Dynamic, not hardcoded — whatever countries actually show up in the
+  // currently loaded (game/type-filtered) events, sorted for a stable chip
+  // order. Events with no known country (e.g. a store not yet geocoded)
+  // are never excludable and always shown.
+  const countries = useMemo(
+    () => Array.from(new Set((data ?? []).map((e) => e.country).filter((c): c is string => !!c))).sort(),
+    [data]
+  );
+
+  const filteredEvents = useMemo(
+    () => (data ?? []).filter((e) => e.country == null || !excludedCountries.includes(e.country)),
+    [data, excludedCountries]
+  );
+
   const eventsForDay = useMemo(
-    () => (data ?? []).filter((e) => e.startTime.slice(0, 10) === selectedDate),
-    [data, selectedDate]
+    () => filteredEvents.filter((e) => e.startTime.slice(0, 10) === selectedDate),
+    [filteredEvents, selectedDate]
   );
 
   function handleSelectDate(date: string) {
@@ -31,7 +45,7 @@ export default function CalendarScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-      <FilterBar />
+      <FilterBar countries={countries} />
       <SearchInfoBanner />
       {isLoading ? (
         <View style={styles.centered}>
@@ -42,7 +56,7 @@ export default function CalendarScreen() {
           <Text style={{ color: colors.textSecondary }}>Couldn't load events.</Text>
         </View>
       ) : (
-        <EventCalendar events={data ?? []} selectedDate={selectedDate} onSelectDate={handleSelectDate} />
+        <EventCalendar events={filteredEvents} selectedDate={selectedDate} onSelectDate={handleSelectDate} />
       )}
       <DayEventsSheet visible={sheetOpen} date={selectedDate} events={eventsForDay} onClose={() => setSheetOpen(false)} />
     </SafeAreaView>

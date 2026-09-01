@@ -3,6 +3,7 @@ import { useFilters } from "../state/filters";
 import { useTheme } from "../theme/ThemeContext";
 import { EVENT_TYPE_COLORS, EVENT_TYPE_EMOJI, EVENT_TYPE_ORDER, GAME_EMOJI } from "../theme/palette";
 import { EVENT_TYPE_LABELS, GAME_LABELS, type EventType, type Game } from "../types";
+import { countryFlag, countryName } from "../utils/countryDisplay";
 
 const GAMES: Game[] = ["mtg", "fab"];
 
@@ -33,8 +34,12 @@ function Chip({ label, emoji, active, onPress, activeBg, activeFg, inactiveBg, i
   );
 }
 
-export function FilterBar() {
-  const { games, types, toggleGame, toggleType } = useFilters();
+interface FilterBarProps {
+  countries: string[];
+}
+
+export function FilterBar({ countries }: FilterBarProps) {
+  const { games, types, excludedCountries, toggleGame, toggleType, toggleCountry } = useFilters();
   const { colors } = useTheme();
 
   return (
@@ -74,6 +79,24 @@ export function FilterBar() {
           );
         })}
       </ScrollView>
+      {countries.length > 0 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+          {countries.map((c) => (
+            <Chip
+              key={c}
+              label={countryName(c)}
+              emoji={countryFlag(c)}
+              active={!excludedCountries.includes(c)}
+              onPress={() => toggleCountry(c)}
+              activeBg={colors.tint}
+              activeFg={colors.tintOn}
+              inactiveBg={colors.surfaceAlt}
+              inactiveFg={colors.text}
+              inactiveBorder={colors.border}
+            />
+          ))}
+        </ScrollView>
+      )}
     </View>
   );
 }

@@ -41,3 +41,9 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Contains your private registry host/IP — keep local only
+build.sh
+
+# Personal convenience script, not part of the project
+eas-build-android.sh
