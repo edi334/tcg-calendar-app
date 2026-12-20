@@ -12,6 +12,7 @@ const TYPE_KEYWORDS: Array<{ keyword: string; eventType: EventType }> = [
   { keyword: "pre-release", eventType: "prerelease" },
   { keyword: "skirmish", eventType: "skirmish" },
   { keyword: "pro quest", eventType: "pro_quest" },
+  { keyword: "battlegrounds", eventType: "battlegrounds" },
 ];
 
 function matchEventType(tournamentType: string): EventType | null {

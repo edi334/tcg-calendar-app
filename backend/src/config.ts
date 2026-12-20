@@ -8,12 +8,28 @@ function required(name: string, fallback?: string): string {
   return value;
 }
 
+// ORIGIN_QUERY may list several waypoints separated by ";" (each entry can
+// itself contain commas, e.g. "City, Country"). Wizards' locator server
+// silently caps the effective search radius at roughly 80mi/128km no matter
+// what "distance" value is requested (confirmed empirically — see
+// wizardsLocator.ts) — so covering a wide area means querying multiple
+// waypoints and merging results, not asking for one huge radius. FAB has no
+// such cap and only ever uses the first entry.
+const originQueries = (process.env.ORIGIN_QUERY ?? "Timisoara, Romania")
+  .split(";")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
 export const config = {
   port: Number(process.env.PORT ?? 4000),
   databaseUrl: required("DATABASE_URL"),
-  originQuery: process.env.ORIGIN_QUERY ?? "Timisoara, Romania",
-  // One radius for both sources, in km. FAB's locator API takes km directly;
-  // Wizards' takes miles, so wizardsLocator.ts converts at the call site.
+  originQuery: originQueries[0],
+  originQueries,
+  // One radius for both sources, in km. FAB's locator API takes km directly
+  // and honors it up to at least several thousand km (confirmed
+  // empirically); Wizards' takes miles and is capped well below this
+  // regardless (see originQueries above) — wizardsLocator.ts converts at
+  // the call site anyway, in case that cap is ever lifted.
   radiusKm: Number(process.env.RADIUS_KM ?? 500),
   syncToken: process.env.SYNC_TOKEN ?? "change-me",
   // Google OAuth client IDs — the Web/iOS/Android app each gets its own client

@@ -5,7 +5,7 @@ between Timișoara, Romania and Vienna, Austria — filtered to just the event t
 that matter:
 
 - **Magic**: Prerelease, Regional Championship Qualifier, Store Championship
-- **Flesh and Blood**: Prerelease, Skirmish, Pro Quest
+- **Flesh and Blood**: Prerelease, Skirmish, Pro Quest, Battlegrounds
 
 Sign in with Google to set a home address and build **Trips** — named groups of
 one or more events — with a one-tap "Drive there" button that opens Google Maps
@@ -40,7 +40,8 @@ return structured data rather than requiring HTML scraping:
 - **Flesh and Blood** (`fabtcg.com/locator`) calls a plain JSON REST API at
   `fabtcg.com/api/fab/v1/locator/events/`. Event-type names rotate every
   season/set (e.g. "Usurp the Shadow Throne Pre-Release"), so filtering matches
-  on keywords ("Pre-Release", "Skirmish", "Pro Quest") instead of exact titles.
+  on keywords ("Pre-Release", "Skirmish", "Pro Quest", "Battlegrounds") instead
+  of exact titles.
   Its `start_time` field always carries a bogus `+12:00` offset regardless of
   the event's real location (Legend Story Studios is NZ-based) — the backend
   strips that and reconstructs the correct UTC instant from the venue's actual
@@ -63,6 +64,32 @@ re-trigger "new event" notifications next run), while the other source still
 syncs and prunes its own cancelled events normally. The per-source outcome
 (`ok` / `failed` / `empty`) is in the job's log line and in `POST /api/sync`'s
 response.
+
+**Wizards' locator silently caps the effective search radius at ~80mi/128km**,
+confirmed empirically — requesting `distance=100`, `250`, `500`, or `1000`
+(in either `mi` or `km`) all returned the identical result set, always capped
+around 127.6km from the query location, regardless of `RADIUS_KM`. FAB has no
+such cap (tested up to 5000km). To cover a wider area for Wizards, `ORIGIN_QUERY`
+accepts several waypoints separated by `;` (each entry can itself contain
+commas, e.g. `Timisoara, Romania;Budapest, Hungary;Vienna, Austria`) —
+`wizardsLocator.ts` queries each one and merges/dedupes results by event ID.
+Effective coverage is the *union* of ~128km circles around each waypoint, not
+a true `RADIUS_KM`-radius circle around a single point, so waypoints roughly
+200km apart give solid overlap along a corridor. FAB only ever uses the first
+entry (its own radius already works correctly). Each event's `distanceKm` is
+recomputed via the haversine formula from the *first* waypoint's geocoded
+coordinates (not the API's own per-event `distance`, which is relative to
+whichever waypoint's search happened to find it), so the figure shown in the
+app stays consistent regardless of which waypoint surfaced an event.
+
+**Wizards' raw API gives no country field at all** (FAB's does — a plain ISO
+alpha-2 code like `"RO"`). `syncEvents.ts` backfills it via reverse geocoding
+(`backend/src/geo/nominatim.ts`, Nominatim's `/reverse`, rate-limited to
+~1req/s per that API's usage policy) using each event's own lat/lng, caching
+the result against whatever's already in the DB so only genuinely new venues
+get geocoded on any given run — not the same store every 6 hours. First sync
+after this lands will be slow (every existing null-country Wizards row gets
+backfilled once, sequentially); after that it's just new events.
 
 **If FAB sync fails with a 403 on a server deploy:** `fabtcg.com`'s origin
 blocks requests from known hosting/datacenter IP ranges outright (a bare
@@ -115,7 +142,7 @@ it's gitignored like `.env`.
 Useful endpoints (full interactive docs at `GET /api/docs`):
 
 - `GET /api/health`
-- `GET /api/events?game=mtg,fab&type=prerelease,rcq,store_championship,skirmish,pro_quest&from=&to=`
+- `GET /api/events?game=mtg,fab&type=prerelease,rcq,store_championship,skirmish,pro_quest,battlegrounds&from=&to=`
 - `GET /api/events/:id`
 - `GET /api/meta` — origin location + search radius
 - `POST /api/sync` — manual re-sync, requires header `x-sync-token: <SYNC_TOKEN>`
@@ -333,6 +360,30 @@ anything else on the server side (ports, image name, resource limits,
 CronJob schedule, etc.), I'll call it out explicitly in chat** — apply it to
 the live manifests yourself when that happens, rather than expecting it to
 already be reflected anywhere in this repo.
+
+`downloads-site/` (a page linking the latest EAS build) and `app/`'s own web
+build (via `app/Dockerfile` + `app/nginx.conf`) follow the same pattern —
+each has its own `build.sh` (gitignored, holds the private registry host)
+and no manifests in the repo. All three share one host,
+`calendar.tcg.edicz.com`, split by path: `/api` → backend, `/downloads` →
+downloads-site, `/` → the web app.
+
+The web image bakes in nothing environment-specific at all — `app/build.sh`
+is a plain `docker build && docker push`, no `--build-arg`s, no local `.env`
+involved. Both `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`
+are injected at **container startup** instead: the image ships with
+`${EXPO_PUBLIC_API_URL}`/`${EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID}` placeholders
+in `index.html` (`app/Dockerfile`'s last `RUN`), and
+`app/docker-entrypoint.d/40-runtime-config.sh` substitutes them from env
+vars of the same name at container start — `EXPO_PUBLIC_API_URL` from a k8s
+**ConfigMap** (it's just a URL, not sensitive), `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`
+from a k8s **Secret**, both via `envFrom` on the Deployment. Same key names
+as `app/.env.example` on purpose — nothing to keep straight between local
+dev and the cluster. On web, `src/config/runtimeConfig.ts` reads
+these off `window.__RUNTIME_CONFIG__` in preference to the `EXPO_PUBLIC_*`
+build-time value (which native builds still use, via EAS env vars, since
+there's no server there to inject anything at runtime). Same web image works
+against any backend/OAuth client without a rebuild.
 
 To trigger a sync manually (e.g. right after a fresh deploy, instead of
 waiting for the schedule):

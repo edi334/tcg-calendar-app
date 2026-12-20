@@ -30,7 +30,7 @@ const eventSchema = {
     game: { type: "string", enum: ["mtg", "fab"] },
     eventType: {
       type: "string",
-      enum: ["prerelease", "rcq", "store_championship", "skirmish", "pro_quest"],
+      enum: ["prerelease", "rcq", "store_championship", "skirmish", "pro_quest", "battlegrounds"],
     },
     title: { type: "string" },
     storeName: { type: "string" },

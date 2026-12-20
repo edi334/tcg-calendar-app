@@ -1,5 +1,7 @@
 import { decode } from "turbo-stream";
 import { config } from "../config.js";
+import { haversineKm } from "../geo/distance.js";
+import { forwardGeocode } from "../geo/nominatim.js";
 import type { EventType, NormalizedEvent } from "./normalize.js";
 
 // Server clamps pageSize to 100 regardless of what's requested (observed empirically).
@@ -66,9 +68,9 @@ interface WizardsSearchData {
   };
 }
 
-async function fetchPage(page: number): Promise<WizardsSearchData> {
+async function fetchPage(origin: string, page: number): Promise<WizardsSearchData> {
   const params = new URLSearchParams({
-    query: config.originQuery,
+    query: origin,
     searchType: "magic-events",
     sortBy: "date",
     sortDirection: "Asc",
@@ -78,7 +80,7 @@ async function fetchPage(page: number): Promise<WizardsSearchData> {
   });
   const res = await fetch(`https://locator.wizards.com/search.data?${params}`);
   if (!res.ok || !res.body) {
-    throw new Error(`Wizards locator responded ${res.status}`);
+    throw new Error(`Wizards locator responded ${res.status} for origin "${origin}"`);
   }
   const { value, done } = await decode(res.body as unknown as ReadableStream<Uint8Array>);
   await done;
@@ -89,6 +91,22 @@ async function fetchPage(page: number): Promise<WizardsSearchData> {
     throw new Error("Wizards locator response shape changed: could not find search route data");
   }
   return root[routeKey].data;
+}
+
+// Fetches every page for one origin/waypoint.
+async function fetchAllRawEventsForOrigin(
+  origin: string
+): Promise<{ raw: WizardsRawEvent[]; taxonomy: EventTypeTaxonomyEntry[] }> {
+  const first = await fetchPage(origin, 1);
+  const { totalResults } = first.events.advancedSearchEvents.pageInfo;
+  const totalPages = Math.max(1, Math.ceil(totalResults / PAGE_SIZE));
+
+  const raw = [...first.events.advancedSearchEvents.events];
+  for (let page = 2; page <= totalPages; page++) {
+    const data = await fetchPage(origin, page);
+    raw.push(...data.events.advancedSearchEvents.events);
+  }
+  return { raw, taxonomy: first.taxonomy.eventTypes.eventTypes };
 }
 
 function resolveTagToType(taxonomy: EventTypeTaxonomyEntry[]): Map<string, EventType> {
@@ -108,8 +126,23 @@ function resolveTagToType(taxonomy: EventTypeTaxonomyEntry[]): Map<string, Event
   return tagToType;
 }
 
-function normalize(ev: WizardsRawEvent, eventType: EventType): NormalizedEvent {
+function normalize(
+  ev: WizardsRawEvent,
+  eventType: EventType,
+  primaryOriginCoords: { lat: number; lng: number } | null
+): NormalizedEvent {
   const org = ev.organization;
+  // Recomputed from a single fixed origin rather than trusting the API's own
+  // "distance" field, which is relative to whichever waypoint search found
+  // this event — that'd otherwise show inconsistent distances for events
+  // found via a secondary waypoint (see ORIGIN_QUERY's multi-waypoint note
+  // in config.ts).
+  const distanceKm =
+    primaryOriginCoords && ev.latitude != null && ev.longitude != null
+      ? haversineKm(primaryOriginCoords.lat, primaryOriginCoords.lng, ev.latitude, ev.longitude)
+      : ev.distance != null
+        ? ev.distance / 1000
+        : null;
   return {
     id: `wizards-${ev.id}`,
     game: "mtg",
@@ -117,12 +150,17 @@ function normalize(ev: WizardsRawEvent, eventType: EventType): NormalizedEvent {
     title: ev.title,
     storeName: org?.name ?? "Unknown store",
     address: [org?.address, org?.city, org?.state, org?.postalCode].filter(Boolean).join(", "),
+    // Filled in by syncEvents.ts via reverse geocoding — the raw API gives
+    // no country field, only city/state/postalCode in inconsistent local
+    // formats (see the multi-waypoint result sample checked during
+    // development: state values ranged from ISO subdivision codes to plain
+    // country names depending on the venue's country).
     country: null,
     lat: ev.latitude ?? null,
     lng: ev.longitude ?? null,
     startTime: ev.scheduledStartTime,
     timezone: ev.timeZone ?? null,
-    distanceKm: ev.distance != null ? ev.distance / 1000 : null,
+    distanceKm,
     priceAmount: ev.entryFee ? ev.entryFee.amount / 100 : null,
     priceCurrency: ev.entryFee?.currency ?? null,
     format: ev.eventFormat?.name ?? null,
@@ -131,23 +169,32 @@ function normalize(ev: WizardsRawEvent, eventType: EventType): NormalizedEvent {
 }
 
 export async function fetchWizardsEvents(): Promise<NormalizedEvent[]> {
-  const first = await fetchPage(1);
-  const tagToType = resolveTagToType(first.taxonomy.eventTypes.eventTypes);
+  const rawById = new Map<string, WizardsRawEvent>();
+  let taxonomy: EventTypeTaxonomyEntry[] = [];
 
-  const { totalResults } = first.events.advancedSearchEvents.pageInfo;
-  const totalPages = Math.max(1, Math.ceil(totalResults / PAGE_SIZE));
-
-  const rawEvents = [...first.events.advancedSearchEvents.events];
-  for (let page = 2; page <= totalPages; page++) {
-    const data = await fetchPage(page);
-    rawEvents.push(...data.events.advancedSearchEvents.events);
+  for (const origin of config.originQueries) {
+    const { raw, taxonomy: tax } = await fetchAllRawEventsForOrigin(origin);
+    if (tax.length > 0) taxonomy = tax;
+    for (const ev of raw) rawById.set(ev.id, ev);
   }
+
+  const tagToType = resolveTagToType(taxonomy);
+  const primaryOriginCoords = await forwardGeocode(config.originQuery).catch((err) => {
+    console.error("[wizardsLocator] Failed to geocode primary origin, falling back to per-event API distance:", err);
+    return null;
+  });
 
   const normalized: NormalizedEvent[] = [];
-  for (const ev of rawEvents) {
+  for (const ev of rawById.values()) {
     const matchedTag = ev.tags.find((t) => tagToType.has(t));
     if (!matchedTag) continue;
-    normalized.push(normalize(ev, tagToType.get(matchedTag)!));
+    normalized.push(normalize(ev, tagToType.get(matchedTag)!, primaryOriginCoords));
   }
-  return normalized;
+
+  // A waypoint's own ~128km search radius can extend past radiusKm from the
+  // primary origin (e.g. a waypoint placed near the edge of radiusKm) —
+  // waypoints exist to reach the full radius despite the per-search cap,
+  // not to extend coverage beyond it, so anything past the configured
+  // radius gets dropped here regardless of which waypoint found it.
+  return normalized.filter((ev) => ev.distanceKm == null || ev.distanceKm <= config.radiusKm);
 }

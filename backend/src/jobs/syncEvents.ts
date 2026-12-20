@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray, notInArray } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { events } from "../db/schema.js";
+import { reverseGeocodeCountryCode } from "../geo/nominatim.js";
 import { notifyNewEvents } from "../notifications/notifyNewEvents.js";
 import { fetchFabEvents } from "../sources/fabLocator.js";
 import { fetchWizardsEvents } from "../sources/wizardsLocator.js";
@@ -81,10 +82,32 @@ export async function syncEvents(sources: EventSource[] = DEFAULT_SOURCES): Prom
   let newEvents: NormalizedEvent[] = [];
   if (combined.length > 0) {
     const seenIds = combined.map((e) => e.id);
-    const existingIds = new Set(
-      (await db.select({ id: events.id }).from(events).where(inArray(events.id, seenIds))).map((r) => r.id)
-    );
+    const existingRows = await db
+      .select({ id: events.id, country: events.country })
+      .from(events)
+      .where(inArray(events.id, seenIds));
+    const existingIds = new Set(existingRows.map((r) => r.id));
+    const existingCountryById = new Map(existingRows.map((r) => [r.id, r.country]));
     newEvents = combined.filter((e) => !existingIds.has(e.id));
+
+    // Wizards' raw API gives no country field (see wizardsLocator.ts), so
+    // those events arrive with country=null. Reuse whatever we already
+    // learned for that store on a previous sync instead of re-geocoding it
+    // every run; only genuinely new/unresolved venues hit Nominatim.
+    for (const ev of combined) {
+      if (ev.country != null) continue;
+      const cached = existingCountryById.get(ev.id);
+      if (cached) {
+        ev.country = cached;
+        continue;
+      }
+      if (ev.lat == null || ev.lng == null) continue;
+      try {
+        ev.country = await reverseGeocodeCountryCode(ev.lat, ev.lng);
+      } catch (err) {
+        console.error(`[sync] Reverse geocode failed for ${ev.id}:`, err);
+      }
+    }
 
     for (const ev of combined) {
       const row = toRow(ev, startedAt);

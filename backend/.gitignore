@@ -3,3 +3,6 @@ dist
 .env
 .env.sync
 *.log
+
+# Contains your private registry host/IP — keep local only
+build.sh
