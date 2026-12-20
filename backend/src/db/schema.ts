@@ -5,7 +5,7 @@ export const events = pgTable(
   {
     id: text("id").primaryKey(),
     game: text("game").notNull(), // "mtg" | "fab"
-    eventType: text("event_type").notNull(), // "prerelease" | "rcq" | "store_championship" | "skirmish" | "pro_quest" | "battlegrounds"
+    eventType: text("event_type").notNull(), // "prerelease" | "rcq" | "store_championship" | "skirmish" | "pro_quest" | "battlegrounds" | "road_to_nationals"
     title: text("title").notNull(),
     storeName: text("store_name").notNull(),
     address: text("address").notNull(),
@@ -82,7 +82,7 @@ export const notificationSubscriptions = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    eventType: text("event_type").notNull(), // "prerelease" | "rcq" | "store_championship" | "skirmish" | "pro_quest" | "battlegrounds"
+    eventType: text("event_type").notNull(), // "prerelease" | "rcq" | "store_championship" | "skirmish" | "pro_quest" | "battlegrounds" | "road_to_nationals"
   },
   (table) => [primaryKey({ columns: [table.userId, table.eventType] })]
 );

@@ -9,6 +9,7 @@ export const EVENT_TYPE_COLORS: Record<EventType, { bg: string; on: string }> = 
   skirmish: { bg: "#FB5607", on: "#FFFFFF" },
   pro_quest: { bg: "#06D6A0", on: "#00332A" },
   battlegrounds: { bg: "#FF006E", on: "#FFFFFF" },
+  road_to_nationals: { bg: "#00B4D8", on: "#00222A" },
 };
 
 export const EVENT_TYPE_EMOJI: Record<EventType, string> = {
@@ -18,6 +19,7 @@ export const EVENT_TYPE_EMOJI: Record<EventType, string> = {
   skirmish: "⚡",
   pro_quest: "🗺️",
   battlegrounds: "🛡️",
+  road_to_nationals: "🏅",
 };
 
 export const GAME_EMOJI: Record<Game, string> = {
@@ -32,6 +34,7 @@ export const EVENT_TYPE_ORDER: EventType[] = [
   "skirmish",
   "pro_quest",
   "battlegrounds",
+  "road_to_nationals",
 ];
 
 export interface ThemeColors {

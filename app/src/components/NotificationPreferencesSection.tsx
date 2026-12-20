@@ -32,6 +32,7 @@ export function NotificationPreferencesSection() {
             <TouchableOpacity
               key={type}
               onPress={() => toggle(type)}
+              disabled={!data}
               style={[
                 styles.chip,
                 {

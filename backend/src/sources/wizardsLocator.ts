@@ -4,15 +4,21 @@ import { haversineKm } from "../geo/distance.js";
 import { forwardGeocode } from "../geo/nominatim.js";
 import type { EventType, NormalizedEvent } from "./normalize.js";
 
-// Server clamps pageSize to 100 regardless of what's requested (observed empirically).
-const PAGE_SIZE = 100;
+// Asked for, not guaranteed: the server clamps this (to 100 originally, to 50
+// as of Dec 2026), so paging below always uses the pageSize it reports back.
+const REQUESTED_PAGE_SIZE = 100;
 
 const KM_TO_MILES = 0.621371;
+
+// Anything above this makes the server answer with a redirect to the same
+// search at distance=100 instead of results (since around Nov 2026; before
+// that, larger values were silently capped).
+const MAX_DISTANCE_MILES = 100;
 
 // Wizards' locator API takes miles; config.radiusKm is always km, so convert
 // here at the call site rather than exposing two units in config.
 function radiusMilesForWizards(): number {
-  return Math.round(config.radiusKm * KM_TO_MILES);
+  return Math.min(MAX_DISTANCE_MILES, Math.round(config.radiusKm * KM_TO_MILES));
 }
 
 const TARGET_TYPE_NAMES: Record<string, EventType> = {
@@ -76,10 +82,12 @@ async function fetchPage(origin: string, page: number): Promise<WizardsSearchDat
     sortDirection: "Asc",
     distance: String(radiusMilesForWizards()),
     page: String(page),
-    pageSize: String(PAGE_SIZE),
+    pageSize: String(REQUESTED_PAGE_SIZE),
   });
   const res = await fetch(`https://locator.wizards.com/search.data?${params}`);
-  if (!res.ok || !res.body) {
+  // 202 is how React Router encodes a redirect in a .data response — it means
+  // the server rejected our search params, and there are no events in it.
+  if (res.status !== 200 || !res.body) {
     throw new Error(`Wizards locator responded ${res.status} for origin "${origin}"`);
   }
   const { value, done } = await decode(res.body as unknown as ReadableStream<Uint8Array>);
@@ -98,8 +106,8 @@ async function fetchAllRawEventsForOrigin(
   origin: string
 ): Promise<{ raw: WizardsRawEvent[]; taxonomy: EventTypeTaxonomyEntry[] }> {
   const first = await fetchPage(origin, 1);
-  const { totalResults } = first.events.advancedSearchEvents.pageInfo;
-  const totalPages = Math.max(1, Math.ceil(totalResults / PAGE_SIZE));
+  const { totalResults, pageSize } = first.events.advancedSearchEvents.pageInfo;
+  const totalPages = Math.max(1, Math.ceil(totalResults / pageSize));
 
   const raw = [...first.events.advancedSearchEvents.events];
   for (let page = 2; page <= totalPages; page++) {
@@ -191,7 +199,7 @@ export async function fetchWizardsEvents(): Promise<NormalizedEvent[]> {
     normalized.push(normalize(ev, tagToType.get(matchedTag)!, primaryOriginCoords));
   }
 
-  // A waypoint's own ~128km search radius can extend past radiusKm from the
+  // A waypoint's own ~160km search radius can extend past radiusKm from the
   // primary origin (e.g. a waypoint placed near the edge of radiusKm) —
   // waypoints exist to reach the full radius despite the per-search cap,
   // not to extend coverage beyond it, so anything past the configured

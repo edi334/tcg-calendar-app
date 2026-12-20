@@ -6,7 +6,8 @@ export type EventType =
   | "store_championship"
   | "skirmish"
   | "pro_quest"
-  | "battlegrounds";
+  | "battlegrounds"
+  | "road_to_nationals";
 
 export interface NormalizedEvent {
   id: string;

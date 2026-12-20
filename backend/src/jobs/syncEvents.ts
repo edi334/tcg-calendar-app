@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, notInArray } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, notInArray } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { events } from "../db/schema.js";
 import { reverseGeocodeCountryCode } from "../geo/nominatim.js";
@@ -33,6 +33,10 @@ export interface SyncResult {
   sources: Record<string, SourceSyncResult>;
   upserted: number;
   pruned: number;
+}
+
+function venueKey(lat: number, lng: number): string {
+  return `${lat},${lng}`;
 }
 
 function toRow(ev: NormalizedEvent, syncedAt: Date) {
@@ -83,27 +87,32 @@ export async function syncEvents(sources: EventSource[] = DEFAULT_SOURCES): Prom
   if (combined.length > 0) {
     const seenIds = combined.map((e) => e.id);
     const existingRows = await db
-      .select({ id: events.id, country: events.country })
+      .select({ id: events.id })
       .from(events)
       .where(inArray(events.id, seenIds));
     const existingIds = new Set(existingRows.map((r) => r.id));
-    const existingCountryById = new Map(existingRows.map((r) => [r.id, r.country]));
     newEvents = combined.filter((e) => !existingIds.has(e.id));
 
     // Wizards' raw API gives no country field (see wizardsLocator.ts), so
     // those events arrive with country=null. Reuse whatever we already
-    // learned for that store on a previous sync instead of re-geocoding it
-    // every run; only genuinely new/unresolved venues hit Nominatim.
+    // learned for that venue (this run or a previous one, from any event
+    // held there) so only genuinely new/unresolved venues hit Nominatim.
+    const venueRows = await db
+      .selectDistinct({ lat: events.lat, lng: events.lng, country: events.country })
+      .from(events)
+      .where(and(isNotNull(events.country), isNotNull(events.lat), isNotNull(events.lng)));
+    const countryByVenue = new Map(venueRows.map((r) => [venueKey(r.lat!, r.lng!), r.country]));
     for (const ev of combined) {
-      if (ev.country != null) continue;
-      const cached = existingCountryById.get(ev.id);
+      if (ev.country != null || ev.lat == null || ev.lng == null) continue;
+      const key = venueKey(ev.lat, ev.lng);
+      const cached = countryByVenue.get(key);
       if (cached) {
         ev.country = cached;
         continue;
       }
-      if (ev.lat == null || ev.lng == null) continue;
       try {
         ev.country = await reverseGeocodeCountryCode(ev.lat, ev.lng);
+        if (ev.country) countryByVenue.set(key, ev.country);
       } catch (err) {
         console.error(`[sync] Reverse geocode failed for ${ev.id}:`, err);
       }

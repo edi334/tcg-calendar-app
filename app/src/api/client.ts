@@ -196,17 +196,26 @@ export function useUpdateNotificationPreferences() {
   const { token } = useAuth();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const queryKey = ["notification-preferences", token];
   return useMutation({
+    // Each save replaces the whole list, so saves run one at a time, in order.
+    scope: { id: "notification-preferences" },
     mutationFn: (eventTypes: EventType[]) =>
       authedFetchJson<{ eventTypes: EventType[] }>("/api/me/notification-preferences", token!, {
         method: "PUT",
         body: JSON.stringify({ eventTypes }),
       }),
-    onSuccess: (data) => {
-      queryClient.setQueryData(["notification-preferences", token], data);
-      showToast("Notification preferences saved", "success");
+    // Applied right away so a second quick tap builds on the first instead of
+    // overwriting it with a list computed from stale data.
+    onMutate: async (eventTypes) => {
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, { eventTypes });
     },
-    onError: () => showToast("Couldn't save notification preferences — try again", "error"),
+    onSuccess: () => showToast("Notification preferences saved", "success"),
+    onError: () => {
+      queryClient.invalidateQueries({ queryKey });
+      showToast("Couldn't save notification preferences — try again", "error");
+    },
   });
 }
 

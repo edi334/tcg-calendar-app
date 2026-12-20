@@ -10,6 +10,7 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
   skirmish: "Skirmish",
   pro_quest: "Pro Quest",
   battlegrounds: "Battlegrounds",
+  road_to_nationals: "Road to Nationals",
 };
 
 function summarize(matched: NormalizedEvent[]): { title: string; body: string } {

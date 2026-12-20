@@ -1,7 +1,7 @@
 x-backend-env: &backend-env
   DATABASE_URL: postgres://tcg:tcg@postgres:5432/tcg_events
-  ORIGIN_QUERY: "Timisoara, Romania"
-  RADIUS_KM: "500"
+  ORIGIN_QUERY: ${ORIGIN_QUERY:-Timisoara, Romania}
+  RADIUS_KM: ${RADIUS_KM:-500}
   SYNC_TOKEN: ${SYNC_TOKEN:-change-me}
   GOOGLE_WEB_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
   GOOGLE_IOS_CLIENT_ID: ${GOOGLE_IOS_CLIENT_ID:-}
@@ -40,11 +40,10 @@ services:
       - "4000:4000"
 
   # Fetching events runs as its own process, not in-process in the backend
-  # (see src/jobs/runOnce.ts) — in production this is a K8s CronJob (managed
-  # directly on the server, not in this repo); here it's just this container
-  # looping so local dev still gets data without a manual step. Edit the
-  # sleep below to change the cadence (matches the CronJob's default of
-  # every 6h).
+  # (see src/jobs/runOnce.ts) — in production that's a scheduled run on a
+  # computer outside the cluster; here it's just this container looping so
+  # local dev still gets data without a manual step. Edit the sleep below to
+  # change the cadence.
   sync:
     build: .
     restart: unless-stopped

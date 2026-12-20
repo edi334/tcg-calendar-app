@@ -15,9 +15,9 @@ async function main() {
   });
 
   // Fetching events is no longer done in-process here — it runs as its own
-  // job (see src/jobs/runOnce.ts), on a schedule via a K8s CronJob (managed
-  // directly on the server, not in this repo) in production, or manually
-  // via `npm run sync:once` / POST /api/sync.
+  // job (see src/jobs/runOnce.ts), on a schedule on a computer outside the
+  // cluster in production (README, "Where the sync runs"), or manually via
+  // `npm run sync:once` / POST /api/sync.
 }
 
 main().catch((err) => {

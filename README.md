@@ -5,7 +5,8 @@ between Timișoara, Romania and Vienna, Austria — filtered to just the event t
 that matter:
 
 - **Magic**: Prerelease, Regional Championship Qualifier, Store Championship
-- **Flesh and Blood**: Prerelease, Skirmish, Pro Quest, Battlegrounds
+- **Flesh and Blood**: Prerelease, Skirmish, Pro Quest, Battlegrounds,
+  Road to Nationals
 
 Sign in with Google to set a home address and build **Trips** — named groups of
 one or more events — with a one-tap "Drive there" button that opens Google Maps
@@ -40,8 +41,8 @@ return structured data rather than requiring HTML scraping:
 - **Flesh and Blood** (`fabtcg.com/locator`) calls a plain JSON REST API at
   `fabtcg.com/api/fab/v1/locator/events/`. Event-type names rotate every
   season/set (e.g. "Usurp the Shadow Throne Pre-Release"), so filtering matches
-  on keywords ("Pre-Release", "Skirmish", "Pro Quest", "Battlegrounds") instead
-  of exact titles.
+  on keywords ("Pre-Release", "Skirmish", "Pro Quest", "Battlegrounds",
+  "Road to Nationals") instead of exact titles.
   Its `start_time` field always carries a bogus `+12:00` offset regardless of
   the event's real location (Legend Story Studios is NZ-based) — the backend
   strips that and reconstructs the correct UTC instant from the venue's actual
@@ -65,15 +66,18 @@ syncs and prunes its own cancelled events normally. The per-source outcome
 (`ok` / `failed` / `empty`) is in the job's log line and in `POST /api/sync`'s
 response.
 
-**Wizards' locator silently caps the effective search radius at ~80mi/128km**,
-confirmed empirically — requesting `distance=100`, `250`, `500`, or `1000`
-(in either `mi` or `km`) all returned the identical result set, always capped
-around 127.6km from the query location, regardless of `RADIUS_KM`. FAB has no
-such cap (tested up to 5000km). To cover a wider area for Wizards, `ORIGIN_QUERY`
+**Wizards' locator only searches up to 100 miles (~160km) around a point.**
+Asking for more returns a redirect instead of events (React Router encodes it
+as a `202` with a `SingleFetchRedirect` body) — this is what silently stopped
+all Magic events in late November 2026, when a previously harmless cap became
+a hard limit. `wizardsLocator.ts` therefore clamps `RADIUS_KM` to 100 miles per
+search, and pages using the `pageSize` the server reports, since that cap has
+changed too (100 → 50). FAB has no such limit (tested up to 5000km). To cover a
+wider area for Wizards, `ORIGIN_QUERY`
 accepts several waypoints separated by `;` (each entry can itself contain
 commas, e.g. `Timisoara, Romania;Budapest, Hungary;Vienna, Austria`) —
 `wizardsLocator.ts` queries each one and merges/dedupes results by event ID.
-Effective coverage is the *union* of ~128km circles around each waypoint, not
+Effective coverage is the *union* of ~160km circles around each waypoint, not
 a true `RADIUS_KM`-radius circle around a single point, so waypoints roughly
 200km apart give solid overlap along a corridor. FAB only ever uses the first
 entry (its own radius already works correctly). Each event's `distanceKm` is
@@ -86,10 +90,10 @@ app stays consistent regardless of which waypoint surfaced an event.
 alpha-2 code like `"RO"`). `syncEvents.ts` backfills it via reverse geocoding
 (`backend/src/geo/nominatim.ts`, Nominatim's `/reverse`, rate-limited to
 ~1req/s per that API's usage policy) using each event's own lat/lng, caching
-the result against whatever's already in the DB so only genuinely new venues
-get geocoded on any given run — not the same store every 6 hours. First sync
-after this lands will be slow (every existing null-country Wizards row gets
-backfilled once, sequentially); after that it's just new events.
+the result per venue against whatever's already in the DB, so only genuinely
+new venues get geocoded on any given run. First sync
+after this lands will be slower (about a second per venue); after that it's
+just new venues.
 
 **If FAB sync fails with a 403 on a server deploy:** `fabtcg.com`'s origin
 blocks requests from known hosting/datacenter IP ranges outright (a bare
@@ -128,8 +132,8 @@ npm run sync:once   # fetches events once, in a separate terminal/whenever you w
 ```
 
 `npm run sync:once` (and the `sync` container above) both run
-`src/jobs/runOnce.ts` — the same script the K8s CronJob runs in production
-(see "Deploying to Kubernetes"). It's self-contained: it runs pending
+`src/jobs/runOnce.ts` — the same script that runs in production, on a
+computer outside the cluster (see "Where the sync runs"). It's self-contained: it runs pending
 migrations itself, fetches from both sources, upserts, prunes stale events,
 sends any new-event push notifications, then exits.
 
@@ -142,7 +146,7 @@ it's gitignored like `.env`.
 Useful endpoints (full interactive docs at `GET /api/docs`):
 
 - `GET /api/health`
-- `GET /api/events?game=mtg,fab&type=prerelease,rcq,store_championship,skirmish,pro_quest,battlegrounds&from=&to=`
+- `GET /api/events?game=mtg,fab&type=prerelease,rcq,store_championship,skirmish,pro_quest,battlegrounds,road_to_nationals&from=&to=`
 - `GET /api/events/:id`
 - `GET /api/meta` — origin location + search radius
 - `POST /api/sync` — manual re-sync, requires header `x-sync-token: <SYNC_TOKEN>`
@@ -161,8 +165,7 @@ and `JWT_SECRET` control sign-in (see below); `RUN_MIGRATIONS_ON_STARTUP`
 pending migrations on startup — see the Kubernetes section for when to turn
 it off. How often events get re-fetched is no longer an env var — locally
 it's the `sleep` in `docker-compose.yaml`'s `sync` service, in production
-it's the `CronJob`'s `schedule:` on the k8s server (see "Deploying to
-Kubernetes").
+it's the schedule on the external computer (see "Where the sync runs").
 
 ## Running the app
 
@@ -325,8 +328,12 @@ How it fits together:
   each subscribed user's chosen types and builds one summarized message per
   user (not per event).
 - `backend/src/notifications/push.ts` — sends via Expo's free push API
-  (`https://exp.host/--/api/v2/push/send`), no credentials or paid tier
-  required.
+  (`https://exp.host/--/api/v2/push/send`), logs what Expo rejected and why,
+  and forgets devices that no longer exist. The backend needs no credentials,
+  but **Expo does**: Android delivery needs a Firebase service account key
+  (FCM V1) uploaded to the EAS project (`eas credentials` → Android →
+  production → Google Service Account). Without it every push is rejected
+  with `InvalidCredentials`.
 - `app/src/components/PushNotificationRegistrar.tsx` — on native (iOS/
   Android), requests notification permission and registers the device's Expo
   push token with `POST /api/me/push-token` once signed in.
@@ -345,19 +352,27 @@ server, maintained by hand there. Build and push the image with `./build.sh`
 (see `backend/build.sh`), then apply/update manifests directly on the server.
 
 What's deployed there: a `Namespace` (`tcg-calendar-app`), a `ConfigMap` +
-`Secret` (`backend-config`/`backend-secrets`, env-injected into both
-resources below via `envFrom`), a `Deployment`/`Service` for the API server,
-and a `CronJob` (`sync-events`) that runs `node dist/jobs/runOnce.js` on a
-schedule to fetch events — the API server itself never fetches, it only
-serves what's already in Postgres. `RUN_MIGRATIONS_ON_STARTUP=true` is set
-for both, each running pending migrations itself before doing anything else
-(safe if both start around the same time — Drizzle's migrator takes a
-Postgres advisory lock). The CronJob has `concurrencyPolicy: Forbid` so a
-slow run can't overlap the next tick.
+`Secret` (`backend-config`/`backend-secrets`, env-injected via
+`envFrom`), and a `Deployment`/`Service` for the API server. The API server
+never fetches events, it only serves what's already in Postgres, and runs
+pending migrations on startup (`RUN_MIGRATIONS_ON_STARTUP=true`).
+
+### Where the sync runs
+
+There is deliberately no CronJob in the cluster: `fabtcg.com` blocks its IP
+(see the 403 note above). `npm run sync:once` runs on a schedule on a separate
+computer instead, writing to the production database via its own
+`backend/.env.sync`. Deploying the cluster does **not** update it — after any
+change under `backend/src/sources`, `jobs`, `notifications` or `geo`, also
+`git pull && npm ci` there, and keep its `ORIGIN_QUERY` in step with
+`backend-config`.
+
+Don't use `POST /api/sync` in production for a full refresh: it runs inside
+the cluster, so it can only update Magic.
 
 **Whenever a code change needs a new/changed ConfigMap key, Secret key, or
 anything else on the server side (ports, image name, resource limits,
-CronJob schedule, etc.), I'll call it out explicitly in chat** — apply it to
+etc.), I'll call it out explicitly in chat** — apply it to
 the live manifests yourself when that happens, rather than expecting it to
 already be reflected anywhere in this repo.
 
@@ -386,12 +401,8 @@ there's no server there to inject anything at runtime). Same web image works
 against any backend/OAuth client without a rebuild.
 
 To trigger a sync manually (e.g. right after a fresh deploy, instead of
-waiting for the schedule):
-
-```bash
-kubectl create job --from=cronjob/sync-events sync-events-manual -n tcg-calendar-app
-kubectl logs -n tcg-calendar-app -l job-name=sync-events-manual --follow
-```
+waiting for the schedule), run `npm run sync:once` in `backend/` on a computer
+whose `.env.sync` points at the production database.
 
 ## Project layout
 
@@ -401,8 +412,8 @@ backend/src/
   db/             Drizzle schema (events, users, trips, tripEvents) + Postgres client + migration runner
   jobs/           syncEvents.ts (fetch → normalize → upsert → prune stale → notify),
                   runOnce.ts (standalone entrypoint — migrate, sync once, exit;
-                  run by the K8s CronJob, the docker-compose sync service, or
-                  `npm run sync:once` by hand)
+                  run by the docker-compose sync service, or `npm run
+                  sync:once` by hand or on a schedule)
   notifications/  push.ts (Expo push API), notifyNewEvents.ts (batches new
                   events per user's subscribed types into one notification)
   auth/           google.ts (verify ID token), jwt.ts (session tokens), middleware.ts (requireAuth)
