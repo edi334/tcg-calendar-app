@@ -348,8 +348,17 @@ also why `app.json`'s `web.output` is `"single"` rather than `"static"`.
 ## Deploying to Kubernetes
 
 The K8s manifests aren't kept in this repo — they live only on the k8s
-server, maintained by hand there. Build and push the image with `./build.sh`
-(see `backend/build.sh`), then apply/update manifests directly on the server.
+server, maintained by hand there. To release new code, commit and push, then:
+
+```bash
+deploy/deploy.sh                 # backend and web
+deploy/deploy.sh downloads       # or any of: backend web downloads
+```
+
+It runs each part's own `build.sh` (gitignored, holds the registry host),
+restarts the matching deployment, waits for it, and checks the public URL. It
+only restarts existing deployments; manifest changes are still made directly on
+the server. It prints the digest of each image it replaces, for rollbacks.
 
 What's deployed there: a `Namespace` (`tcg-calendar-app`), a `ConfigMap` +
 `Secret` (`backend-config`/`backend-secrets`, env-injected via
