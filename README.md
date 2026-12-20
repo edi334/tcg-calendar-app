@@ -56,8 +56,13 @@ return structured data rather than requiring HTML scraping:
 
 These are undocumented endpoints, not a published API — if either site changes
 its frontend architecture, the corresponding fetcher in `backend/src/sources/`
-may need updating. Both fetchers fail independently and log a warning rather
-than crash the sync job or wipe existing data if a single run comes back empty.
+may need updating. Both fetchers fail independently: if one source throws or
+comes back with zero events, the sync job logs it and leaves that source's
+existing events untouched (no pruning, so they stay in users' trips and don't
+re-trigger "new event" notifications next run), while the other source still
+syncs and prunes its own cancelled events normally. The per-source outcome
+(`ok` / `failed` / `empty`) is in the job's log line and in `POST /api/sync`'s
+response.
 
 **If FAB sync fails with a 403 on a server deploy:** `fabtcg.com`'s origin
 blocks requests from known hosting/datacenter IP ranges outright (a bare
