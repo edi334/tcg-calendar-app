@@ -42,6 +42,8 @@ echo "Deploying $(git log -1 --format='%h %s'): $*"
 # it, build.sh would push the previous image after a failed build.
 for t in "$@"; do
   target "$t"
+  # The downloads image carries the APK itself; get the latest one first.
+  if [ "$t" = downloads ]; then "$DIR/fetch-apk.sh"; fi
   echo "==> $t: build and push"
   (cd "$DIR" && bash -e ./build.sh)
 done

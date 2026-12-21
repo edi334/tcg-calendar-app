@@ -352,7 +352,7 @@ server, maintained by hand there. To release new code, commit and push, then:
 
 ```bash
 deploy/deploy.sh                 # backend and web
-deploy/deploy.sh downloads       # or any of: backend web downloads
+deploy/deploy.sh downloads       # after every new Android build; or any of: backend web downloads
 ```
 
 It runs each part's own `build.sh` (gitignored, holds the registry host),
@@ -385,7 +385,7 @@ etc.), I'll call it out explicitly in chat** — apply it to
 the live manifests yourself when that happens, rather than expecting it to
 already be reflected anywhere in this repo.
 
-`downloads-site/` (a page linking the latest EAS build) and `app/`'s own web
+`downloads-site/` (a page serving the latest Android build, whose APK is part of its image) and `app/`'s own web
 build (via `app/Dockerfile` + `app/nginx.conf`) follow the same pattern —
 each has its own `build.sh` (gitignored, holds the private registry host)
 and no manifests in the repo. All three share one host,

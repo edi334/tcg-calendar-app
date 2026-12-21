@@ -3,3 +3,6 @@ node_modules
 
 # Contains your private registry host/IP — keep local only
 build.sh
+
+# Fetched from EAS by fetch-apk.sh, baked into the image
+apk/

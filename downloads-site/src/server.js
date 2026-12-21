@@ -1,48 +1,23 @@
+const fs = require("fs");
 const path = require("path");
-const { execFile } = require("child_process");
 const express = require("express");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 
 const PORT = process.env.PORT || 3001;
-const CACHE_TTL_MS = 5 * 60 * 1000;
 // Set when mounted under a path prefix behind a shared-host Ingress (e.g.
 // "/downloads"). All links/routes are built from this so the page works
 // correctly at a sub-path, not just at the domain root. Leave unset to run
 // at "/" (e.g. local dev).
 const BASE_PATH = (process.env.BASE_PATH || "").replace(/\/+$/, "");
 
-const EAS_BIN = path.join(__dirname, "..", "node_modules", ".bin", "eas");
-const EAS_PROJECT_DIR = path.join(__dirname, "..", "eas-project");
+// Both written by fetch-apk.sh. Read once: they can't change while the
+// container runs, and a missing file should stop a bad image from going live.
+const APK_PATH = path.join(__dirname, "..", "apk", "app.apk");
+const build = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "apk", "build.json"), "utf8"));
+const apkBytes = fs.statSync(APK_PATH).size;
 
 const PROFILE = "production";
-let cache = null;
-
-function fetchLatestBuild() {
-  return new Promise((resolve, reject) => {
-    execFile(
-      EAS_BIN,
-      ["build:list", "-p", "android", "-e", PROFILE, "--status", "finished", "--limit", "1", "--json", "--non-interactive"],
-      { cwd: EAS_PROJECT_DIR, env: process.env, maxBuffer: 10 * 1024 * 1024, timeout: 30000 },
-      (err, stdout, stderr) => {
-        if (err) return reject(new Error(stderr || err.message));
-        try {
-          const list = JSON.parse(stdout);
-          resolve(list[0] || null);
-        } catch (e) {
-          reject(e);
-        }
-      }
-    );
-  });
-}
-
-async function getLatestBuild() {
-  if (cache && Date.now() - cache.fetchedAt < CACHE_TTL_MS) return cache.data;
-  const data = await fetchLatestBuild();
-  cache = { data, fetchedAt: Date.now() };
-  return data;
-}
 
 function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -53,29 +28,8 @@ function formatDate(iso) {
   return new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 }
 
-function renderCard(result) {
-  if (result.status === "error") {
-    return `
-      <section class="card">
-        <h2>Production</h2>
-        <p class="blurb">Signed release APK. Install this for everyday use.</p>
-        <p class="error">Couldn't load build info right now. Try again shortly.</p>
-      </section>`;
-  }
-
-  const build = result.build;
-  if (!build) {
-    return `
-      <section class="card">
-        <h2>Production</h2>
-        <p class="blurb">Signed release APK. Install this for everyday use.</p>
-        <p class="empty">No finished build yet.</p>
-      </section>`;
-  }
-
-  const expired = build.expirationDate && new Date(build.expirationDate).getTime() < Date.now();
+function renderCard() {
   const commitShort = build.gitCommitHash ? build.gitCommitHash.slice(0, 7) : null;
-
   return `
     <section class="card">
       <h2>Production</h2>
@@ -84,13 +38,9 @@ function renderCard(result) {
         <dt>Version</dt><dd>${escapeHtml(build.appVersion || "?")} (build ${escapeHtml(build.appBuildVersion || "?")})</dd>
         <dt>Built</dt><dd>${formatDate(build.createdAt)}</dd>
         ${commitShort ? `<dt>Commit</dt><dd><code>${escapeHtml(commitShort)}</code> ${escapeHtml(build.gitCommitMessage || "")}</dd>` : ""}
-        <dt>Expires</dt><dd>${formatDate(build.expirationDate)}</dd>
+        <dt>Size</dt><dd>${Math.round(apkBytes / 1e6)} MB</dd>
       </dl>
-      ${
-        expired
-          ? `<p class="error">This build's download link has expired. Trigger a new EAS build.</p>`
-          : `<a class="download" href="${BASE_PATH}/download/production">Download APK</a>`
-      }
+      <a class="download" href="${BASE_PATH}/download/${PROFILE}">Download APK</a>
     </section>`;
 }
 
@@ -134,8 +84,6 @@ const PAGE_CSS = `
     font-size: 0.95rem;
   }
   .download:active { opacity: 0.85; }
-  .error { color: #ff9b9b; font-size: 0.88rem; margin: 0; }
-  .empty { color: #9086b8; font-size: 0.88rem; margin: 0; }
   footer { max-width: 440px; margin: 24px auto 0; text-align: center; color: #736a97; font-size: 0.78rem; }
 `;
 
@@ -159,15 +107,7 @@ app.get(`${BASE_PATH}/style.css`, (_req, res) => {
 
 const indexPaths = BASE_PATH ? [BASE_PATH, `${BASE_PATH}/`] : ["/"];
 
-app.get(indexPaths, pageLimiter, async (_req, res) => {
-  let result;
-  try {
-    result = { status: "ok", build: await getLatestBuild() };
-  } catch (err) {
-    console.error("[downloads-site] failed to load latest build:", err.message);
-    result = { status: "error" };
-  }
-
+app.get(indexPaths, pageLimiter, (_req, res) => {
   res.set("Content-Type", "text/html; charset=utf-8");
   res.send(`<!doctype html>
 <html lang="en">
@@ -181,33 +121,25 @@ app.get(indexPaths, pageLimiter, async (_req, res) => {
 <body>
   <header>
     <h1>TCG Calendar App</h1>
-    <p>Latest Android build, pulled live from EAS.</p>
+    <p>Latest Android build.</p>
   </header>
   <main>
-    ${renderCard(result)}
+    ${renderCard()}
   </main>
-  <footer>Refreshes automatically — the link always points at the newest finished build.</footer>
+  <footer>This link always has the newest released build.</footer>
 </body>
 </html>`);
 });
 
-app.get(`${BASE_PATH}/download/:profile`, pageLimiter, async (req, res) => {
+app.get(`${BASE_PATH}/download/:profile`, pageLimiter, (req, res, next) => {
   if (req.params.profile !== PROFILE) return res.status(404).send("Unknown build profile.");
-
-  let build;
-  try {
-    build = await getLatestBuild();
-  } catch (err) {
-    console.error("[downloads-site] failed to load latest build:", err.message);
-    return res.status(502).send("Failed to fetch build info. Try again shortly.");
-  }
-  if (!build) return res.status(404).send("No finished build available yet.");
-  if (build.expirationDate && new Date(build.expirationDate).getTime() < Date.now()) {
-    return res.status(410).send("This build's download link has expired. Trigger a new EAS build.");
-  }
-  const url = build.artifacts && build.artifacts.buildUrl;
-  if (!url) return res.status(404).send("Build has no downloadable artifact.");
-  res.redirect(302, url);
+  // The URL stays the same across builds, so caches must check back.
+  res.set("Cache-Control", "no-cache");
+  res.type("application/vnd.android.package-archive");
+  // Streams from disk and supports Range, so phones can resume.
+  res.download(APK_PATH, `tcg-calendar-${build.appVersion}-${build.appBuildVersion}.apk`, (err) => {
+    if (err && !res.headersSent) next(err);
+  });
 });
 
 app.listen(PORT, () => {
