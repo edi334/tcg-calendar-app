@@ -5,23 +5,36 @@ const NOMINATIM_BASE = "https://nominatim.openstreetmap.org";
 const USER_AGENT = "tcg-calendar-app/1.0 (personal project; event geocoding)";
 const MIN_INTERVAL_MS = 1100;
 
-let lastRequestAt = 0;
+// A queue rather than a timestamp check, so concurrent callers are spaced out too.
+let queue: Promise<void> = Promise.resolve();
 
-async function throttle(): Promise<void> {
-  const wait = MIN_INTERVAL_MS - (Date.now() - lastRequestAt);
-  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-  lastRequestAt = Date.now();
+function throttle(): Promise<void> {
+  const turn = queue;
+  queue = turn.then(() => new Promise((resolve) => setTimeout(resolve, MIN_INTERVAL_MS)));
+  return turn;
 }
 
-export async function forwardGeocode(query: string): Promise<{ lat: number; lng: number } | null> {
+export interface GeocodedPlace {
+  lat: number;
+  lng: number;
+  country: string | null; // uppercase ISO 3166-1 alpha-2
+}
+
+/** `countryCodes` limits the search, e.g. "au,nz". */
+export async function forwardGeocode(query: string, countryCodes?: string): Promise<GeocodedPlace | null> {
   await throttle();
-  const params = new URLSearchParams({ format: "json", limit: "1", q: query });
+  const params = new URLSearchParams({ format: "json", limit: "1", addressdetails: "1", q: query });
+  if (countryCodes) params.set("countrycodes", countryCodes);
   const res = await fetch(`${NOMINATIM_BASE}/search?${params}`, { headers: { "User-Agent": USER_AGENT } });
   if (!res.ok) return null;
-  const results = (await res.json()) as Array<{ lat: string; lon: string }>;
+  const results = (await res.json()) as Array<{ lat: string; lon: string; address?: { country_code?: string } }>;
   const first = results[0];
   if (!first) return null;
-  return { lat: Number(first.lat), lng: Number(first.lon) };
+  return {
+    lat: Number(first.lat),
+    lng: Number(first.lon),
+    country: first.address?.country_code?.toUpperCase() ?? null,
+  };
 }
 
 // Returns an uppercase ISO 3166-1 alpha-2 code (e.g. "RO", "HU") to match

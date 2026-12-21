@@ -3,9 +3,11 @@ import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useTheme } from "../theme/ThemeContext";
 import { EVENT_TYPE_COLORS, EVENT_TYPE_ORDER } from "../theme/palette";
 import type { EventType, TcgEvent } from "../types";
+import { eventDays } from "../utils/eventDates";
 
 interface DayMarking {
-  types: EventType[];
+  types: EventType[]; // without big events, which get their own band
+  bigEvent: boolean;
 }
 
 interface Props {
@@ -37,6 +39,8 @@ const MONTH_LABELS = [
   "December",
 ];
 
+const BIG_EVENT_COLOR = EVENT_TYPE_COLORS.big_event;
+
 function toDateKey(iso: string): string {
   return iso.slice(0, 10);
 }
@@ -47,6 +51,10 @@ function pad(n: number): string {
 
 function dateKey(year: number, month: number, day: number): string {
   return `${year}-${pad(month + 1)}-${pad(day)}`;
+}
+
+function cellKey(cell: GridCell): string {
+  return dateKey(cell.year, cell.month, cell.day);
 }
 
 // 6 rows x 7 cols, including leading/trailing days from adjacent months so
@@ -88,9 +96,11 @@ export function EventCalendar({ events, selectedDate, onSelectDate }: Props) {
   const marksByDate = useMemo(() => {
     const marks: Record<string, DayMarking> = {};
     for (const event of events) {
-      const key = toDateKey(event.startTime);
-      if (!marks[key]) marks[key] = { types: [] };
-      if (!marks[key].types.includes(event.eventType)) marks[key].types.push(event.eventType);
+      for (const key of eventDays(event)) {
+        marks[key] ??= { types: [], bigEvent: false };
+        if (event.eventType === "big_event") marks[key].bigEvent = true;
+        else if (!marks[key].types.includes(event.eventType)) marks[key].types.push(event.eventType);
+      }
     }
     for (const key of Object.keys(marks)) {
       marks[key].types.sort((a, b) => EVENT_TYPE_ORDER.indexOf(a) - EVENT_TYPE_ORDER.indexOf(b));
@@ -146,22 +156,40 @@ export function EventCalendar({ events, selectedDate, onSelectDate }: Props) {
 
       {weeks.map((week, i) => (
         <View key={i} style={styles.weekRow}>
-          {week.map((cell) => {
-            const key = dateKey(cell.year, cell.month, cell.day);
+          {week.map((cell, column) => {
+            const key = cellKey(cell);
             const marking = marksByDate[key];
             const hasEvents = !!marking && marking.types.length > 0;
             const primaryColor = hasEvents ? EVENT_TYPE_COLORS[marking!.types[0]] : null;
+            // Days of a big event join into one strip, which runs off the edge
+            // where it continues in the next week.
+            const inBand = !!marking?.bigEvent;
+            const previousDay = week[column - 1] ?? weeks[i - 1]?.[6];
+            const nextDay = week[column + 1] ?? weeks[i + 1]?.[0];
+            const bandBefore = !!previousDay && !!marksByDate[cellKey(previousDay)]?.bigEvent;
+            const bandAfter = !!nextDay && !!marksByDate[cellKey(nextDay)]?.bigEvent;
             const isSelected = key === selectedDate;
             const isToday = key === todayKey;
 
             return (
               <TouchableOpacity key={key} onPress={() => onSelectDate(key)} style={styles.dayCell} activeOpacity={0.7}>
+                {inBand ? (
+                  <View
+                    style={[
+                      styles.band,
+                      { backgroundColor: BIG_EVENT_COLOR.bg },
+                      bandBefore ? { left: 0 } : styles.bandStart,
+                      bandAfter ? { right: 0 } : styles.bandEnd,
+                      !cell.inMonth ? styles.dayTextDim : null,
+                    ]}
+                  />
+                ) : null}
                 <View
                   style={[
                     styles.badge,
                     hasEvents && primaryColor ? { backgroundColor: primaryColor.bg } : null,
                     isToday && !isSelected ? { borderWidth: 2, borderColor: colors.textSecondary } : null,
-                    isSelected ? { borderWidth: 2.5, borderColor: colors.tint } : null,
+                    isSelected ? { borderWidth: 2.5, borderColor: inBand ? BIG_EVENT_COLOR.on : colors.tint } : null,
                   ]}
                 >
                   <Text
@@ -169,6 +197,7 @@ export function EventCalendar({ events, selectedDate, onSelectDate }: Props) {
                       styles.dayText,
                       { color: cell.inMonth ? colors.text : colors.textSecondary },
                       !cell.inMonth ? styles.dayTextDim : null,
+                      inBand ? { color: BIG_EVENT_COLOR.on, fontWeight: "800" } : null,
                       hasEvents && primaryColor ? { color: primaryColor.on, fontWeight: "800" } : null,
                     ]}
                   >
@@ -239,6 +268,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 3,
+  },
+  // Sits behind the day badge, at the same height: the badge plus the dots
+  // row below it are centered in the cell, which puts the badge 4px above
+  // the middle (half of the 3px gap and 5px dots).
+  band: {
+    position: "absolute",
+    top: "50%",
+    marginTop: -19,
+    height: 30,
+  },
+  bandStart: {
+    left: 4,
+    borderTopLeftRadius: 15,
+    borderBottomLeftRadius: 15,
+  },
+  bandEnd: {
+    right: 4,
+    borderTopRightRadius: 15,
+    borderBottomRightRadius: 15,
   },
   badge: {
     width: 30,

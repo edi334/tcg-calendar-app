@@ -11,6 +11,7 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
   pro_quest: "Pro Quest",
   battlegrounds: "Battlegrounds",
   road_to_nationals: "Road to Nationals",
+  big_event: "Big Event",
 };
 
 function summarize(matched: NormalizedEvent[]): { title: string; body: string } {
@@ -18,7 +19,7 @@ function summarize(matched: NormalizedEvent[]): { title: string; body: string } 
     const ev = matched[0];
     return {
       title: `New ${EVENT_TYPE_LABELS[ev.eventType] ?? ev.eventType} event`,
-      body: `${ev.title} — ${ev.storeName}`,
+      body: `${ev.title} — ${ev.storeName || ev.address}`,
     };
   }
   const counts = new Map<string, number>();

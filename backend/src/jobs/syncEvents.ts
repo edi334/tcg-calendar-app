@@ -1,24 +1,43 @@
-import { and, eq, gte, inArray, isNotNull, notInArray } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, lt, ne, notInArray } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { events } from "../db/schema.js";
-import { reverseGeocodeCountryCode } from "../geo/nominatim.js";
+import { config } from "../config.js";
+import { haversineKm } from "../geo/distance.js";
+import { forwardGeocode, reverseGeocodeCountryCode, type GeocodedPlace } from "../geo/nominatim.js";
 import { notifyNewEvents } from "../notifications/notifyNewEvents.js";
+import { fetchFabWorldTour } from "../sources/fabBigEvents.js";
 import { fetchFabEvents } from "../sources/fabLocator.js";
+import { fetchMagicConsAndProTours, fetchRegionalChampionships, fetchSpotlightSeries } from "../sources/magicBigEvents.js";
 import { fetchWizardsEvents } from "../sources/wizardsLocator.js";
-import type { Game, NormalizedEvent } from "../sources/normalize.js";
+import type { BigEventType, Game, NormalizedEvent } from "../sources/normalize.js";
 
 export interface EventSource {
   name: string;
-  // Every event this source returns has this game, and no other source
-  // returns events of this game — pruning is scoped to it, so one source's
-  // run can never delete another source's events.
+  // Every event this source returns has this game and, for big events, one of
+  // these types; no other source returns that combination. Pruning is scoped
+  // to it, so one source's run can never delete another source's events.
   game: Game;
+  bigEventTypes?: BigEventType[];
   fetch: () => Promise<NormalizedEvent[]>;
 }
 
 export const DEFAULT_SOURCES: EventSource[] = [
   { name: "wizards", game: "mtg", fetch: fetchWizardsEvents },
   { name: "fab", game: "fab", fetch: fetchFabEvents },
+  { name: "mtg-spotlight", game: "mtg", bigEventTypes: ["spotlight_series"], fetch: fetchSpotlightSeries },
+  {
+    name: "mtg-magiccon",
+    game: "mtg",
+    bigEventTypes: ["magiccon", "pro_tour", "world_championship"],
+    fetch: fetchMagicConsAndProTours,
+  },
+  { name: "mtg-regional", game: "mtg", bigEventTypes: ["regional_championship"], fetch: fetchRegionalChampionships },
+  {
+    name: "fab-world-tour",
+    game: "fab",
+    bigEventTypes: ["calling", "pro_tour", "world_championship"],
+    fetch: fetchFabWorldTour,
+  },
 ];
 
 export interface SourceSyncResult {
@@ -39,6 +58,61 @@ function venueKey(lat: number, lng: number): string {
   return `${lat},${lng}`;
 }
 
+// Which stored events a source is responsible for, and so may prune.
+function ownedBy(source: EventSource, sourceEvents: NormalizedEvent[]) {
+  const sameGame = eq(events.game, source.game);
+  if (!source.bigEventTypes) return and(sameGame, ne(events.eventType, "big_event"));
+  // Big events are announced by the year. When a page moves on to the next
+  // one, whatever is left of the current year is still happening.
+  const years = sourceEvents.map((e) => new Date(e.startTime).getUTCFullYear());
+  return and(
+    sameGame,
+    eq(events.eventType, "big_event"),
+    inArray(events.bigEventType, source.bigEventTypes),
+    gte(events.startTime, new Date(Date.UTC(Math.min(...years), 0, 1))),
+    lt(events.startTime, new Date(Date.UTC(Math.max(...years) + 1, 0, 1)))
+  );
+}
+
+// Big events only come with a place name. Looks each one up once, then reuses
+// the stored result for as long as the name stays the same.
+async function locateBigEvents(bigEvents: NormalizedEvent[]): Promise<void> {
+  if (bigEvents.length === 0) return;
+  const known = await db
+    .select({ id: events.id, address: events.address, lat: events.lat, lng: events.lng, country: events.country })
+    .from(events)
+    .where(inArray(events.id, bigEvents.map((e) => e.id)));
+  const knownById = new Map(known.map((r) => [r.id, r]));
+  const origin = await forwardGeocode(config.originQuery).catch(() => null);
+  const lookups = new Map<string, GeocodedPlace | null>();
+
+  for (const ev of bigEvents) {
+    if (!ev.geocode) continue;
+    const { query, countryCodes } = ev.geocode;
+    const stored = knownById.get(ev.id);
+    let place: Pick<NormalizedEvent, "lat" | "lng" | "country"> | null = null;
+    if (stored?.address === ev.address && stored.lat != null && stored.country != null) {
+      place = stored;
+    } else {
+      const key = `${query}|${countryCodes ?? ""}`;
+      try {
+        if (!lookups.has(key)) lookups.set(key, await forwardGeocode(query, countryCodes));
+        place = lookups.get(key) ?? null;
+      } catch (err) {
+        console.error(`[sync] Geocode failed for ${ev.id}:`, err);
+      }
+      if (!place) console.warn(`[sync] Couldn't locate "${query}" (${ev.id}); retrying next run`);
+    }
+    if (!place) continue;
+    ev.lat = place.lat;
+    ev.lng = place.lng;
+    ev.country = place.country;
+    if (origin && ev.lat != null && ev.lng != null) {
+      ev.distanceKm = haversineKm(origin.lat, origin.lng, ev.lat, ev.lng);
+    }
+  }
+}
+
 function toRow(ev: NormalizedEvent, syncedAt: Date) {
   return {
     id: ev.id,
@@ -51,6 +125,8 @@ function toRow(ev: NormalizedEvent, syncedAt: Date) {
     lat: ev.lat,
     lng: ev.lng,
     startTime: new Date(ev.startTime),
+    endDate: ev.endDate ?? null,
+    bigEventType: ev.bigEventType ?? null,
     timezone: ev.timezone,
     distanceKm: ev.distanceKm,
     priceAmount: ev.priceAmount,
@@ -92,6 +168,8 @@ export async function syncEvents(sources: EventSource[] = DEFAULT_SOURCES): Prom
       .where(inArray(events.id, seenIds));
     const existingIds = new Set(existingRows.map((r) => r.id));
     newEvents = combined.filter((e) => !existingIds.has(e.id));
+
+    await locateBigEvents(combined.filter((e) => e.eventType === "big_event"));
 
     // Wizards' raw API gives no country field (see wizardsLocator.ts), so
     // those events arrive with country=null. Reuse whatever we already
@@ -138,7 +216,7 @@ export async function syncEvents(sources: EventSource[] = DEFAULT_SOURCES): Prom
         .delete(events)
         .where(
           and(
-            eq(events.game, source.game),
+            ownedBy(source, sourceEvents),
             gte(events.startTime, startedAt),
             notInArray(
               events.id,

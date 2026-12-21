@@ -4,6 +4,8 @@ import { StyleSheet, Text, TouchableOpacity, View, type ViewStyle } from "react-
 import { useTheme } from "../theme/ThemeContext";
 import { EVENT_TYPE_COLORS, EVENT_TYPE_EMOJI, GAME_EMOJI } from "../theme/palette";
 import { EVENT_TYPE_LABELS, GAME_LABELS, type TcgEvent } from "../types";
+import { countryLabel } from "../utils/countryDisplay";
+import { formatDays } from "../utils/eventDates";
 import { formatDistanceKm } from "../utils/format";
 import { AddToTripSheet } from "./AddToTripSheet";
 
@@ -57,10 +59,12 @@ export function EventCard({ event, onRemove }: Props) {
               {event.title}
             </Text>
             <Text style={[styles.meta, { color: colors.textSecondary }]}>
-              {formatDateTime(event.startTime, event.timezone)}
+              {event.endDate ? formatDays(event) : formatDateTime(event.startTime, event.timezone)}
             </Text>
             <Text style={[styles.meta, { color: colors.textSecondary }]}>
-              {event.storeName} · {event.address}
+              {[event.storeName, event.address, event.eventType === "big_event" && event.country && countryLabel(event.country)]
+                .filter(Boolean)
+                .join(" · ")}
             </Text>
             {distanceLabel ? (
               <Text style={[styles.meta, styles.distance, { color: colors.textSecondary }]}>📍 {distanceLabel}</Text>

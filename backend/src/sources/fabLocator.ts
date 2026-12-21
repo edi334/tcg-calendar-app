@@ -61,12 +61,16 @@ const REQUEST_HEADERS = {
 // undici package (mismatched internal request/dispatcher protocol versions).
 const proxyAgent = config.fabProxyUrl ? new ProxyAgent(config.fabProxyUrl) : undefined;
 
-async function fetchJson(url: string): Promise<FabEventsResponse> {
+export async function fetchFab(url: string) {
   const res = await undiciFetch(url, { headers: REQUEST_HEADERS, dispatcher: proxyAgent });
   if (!res.ok) {
-    throw new Error(`FAB locator responded ${res.status} for ${url}`);
+    throw new Error(`fabtcg.com responded ${res.status} for ${url}`);
   }
-  return res.json() as Promise<FabEventsResponse>;
+  return res;
+}
+
+async function fetchJson(url: string): Promise<FabEventsResponse> {
+  return (await fetchFab(url)).json() as Promise<FabEventsResponse>;
 }
 
 function toDistanceKm(distance: number | null, unit: string | null): number | null {

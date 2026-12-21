@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte, ne } from "drizzle-orm";
 import { Router } from "express";
 import { db } from "../../db/client.js";
 import { events } from "../../db/schema.js";
@@ -20,6 +20,8 @@ eventsRouter.get("/", async (req, res) => {
     const conditions = [];
     if (games?.length) conditions.push(inArray(events.game, games));
     if (types?.length) conditions.push(inArray(events.eventType, types));
+    // Opt-in, because Android builds up to 13 crash on a type they don't know.
+    else if (req.query.include !== "big_events") conditions.push(ne(events.eventType, "big_event"));
     if (from && !Number.isNaN(from.getTime())) conditions.push(gte(events.startTime, from));
     if (to && !Number.isNaN(to.getTime())) conditions.push(lte(events.startTime, to));
 

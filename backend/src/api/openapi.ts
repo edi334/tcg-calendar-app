@@ -30,7 +30,7 @@ const eventSchema = {
     game: { type: "string", enum: ["mtg", "fab"] },
     eventType: {
       type: "string",
-      enum: ["prerelease", "rcq", "store_championship", "skirmish", "pro_quest", "battlegrounds", "road_to_nationals"],
+      enum: ["prerelease", "rcq", "store_championship", "skirmish", "pro_quest", "battlegrounds", "road_to_nationals", "big_event"],
     },
     title: { type: "string" },
     storeName: { type: "string" },
@@ -38,7 +38,13 @@ const eventSchema = {
     country: { type: "string", nullable: true },
     lat: { type: "number", nullable: true },
     lng: { type: "number", nullable: true },
-    startTime: { type: "string", format: "date-time" },
+    startTime: { type: "string", format: "date-time", description: "Big events: noon UTC on the first day" },
+    endDate: { type: "string", format: "date", nullable: true, description: "Last day; big events only" },
+    bigEventType: {
+      type: "string",
+      nullable: true,
+      enum: ["regional_championship", "spotlight_series", "magiccon", "pro_tour", "world_championship", "calling"],
+    },
     timezone: { type: "string", nullable: true },
     distanceKm: { type: "number", nullable: true, description: "Distance from ORIGIN_QUERY in kilometers" },
     priceAmount: { type: "number", nullable: true },
@@ -129,6 +135,12 @@ export const openapiSpec = {
             in: "query",
             description: "Comma-separated event types to filter by",
             schema: { type: "string" },
+          },
+          {
+            name: "include",
+            in: "query",
+            description: "Big events are left out unless this is set or type asks for them",
+            schema: { type: "string", enum: ["big_events"] },
           },
           {
             name: "from",

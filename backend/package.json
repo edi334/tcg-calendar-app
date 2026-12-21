@@ -12,6 +12,7 @@
     "sync:once": "cross-env DOTENV_CONFIG_PATH=.env.sync tsx src/jobs/runOnce.ts"
   },
   "dependencies": {
+    "cheerio": "^1.2.0",
     "cors": "^2.8.6",
     "dotenv": "^16.4.5",
     "drizzle-orm": "^0.36.4",

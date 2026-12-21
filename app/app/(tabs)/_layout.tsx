@@ -25,6 +25,13 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="big-events"
+        options={{
+          title: "Big Events",
+          tabBarIcon: ({ focused }) => <Text style={{ fontSize: 18, opacity: focused ? 1 : 0.6 }}>🌟</Text>,
+        }}
+      />
+      <Tabs.Screen
         name="trips"
         options={{
           title: "Trips",

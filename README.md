@@ -7,6 +7,9 @@ that matter:
 - **Magic**: Prerelease, Regional Championship Qualifier, Store Championship
 - **Flesh and Blood**: Prerelease, Skirmish, Pro Quest, Battlegrounds,
   Road to Nationals
+- **Big Events**, worldwide and spanning several days: Magic's World
+  Championship, Pro Tours, MagicCons, Spotlight Series and Regional
+  Championships; Flesh and Blood's World Championship, Pro Tours and Callings
 
 Sign in with Google to set a home address and build **Trips** — named groups of
 one or more events — with a one-tap "Drive there" button that opens Google Maps
@@ -23,8 +26,8 @@ Two parts:
   own separate process/job (`src/jobs/runOnce.ts`), not inside the API
   server — see "Running the backend" below.
 - **`app/`** — an Expo (React Native) app — iOS, Android, and Web from one
-  codebase — with a month calendar view, an agenda list, filters, a Trips tab,
-  and a Profile tab.
+  codebase — with a month calendar view, an agenda list, filters, a Big Events
+  tab (grouped by kind, filterable by continent), a Trips tab, and a Profile tab.
 
 ## How the data is sourced
 
@@ -86,6 +89,26 @@ coordinates (not the API's own per-event `distance`, which is relative to
 whichever waypoint's search happened to find it), so the figure shown in the
 app stays consistent regardless of which waypoint surfaced an event.
 
+**Big Events come from web pages, not an API** (`magicBigEvents.ts`,
+`fabBigEvents.ts`). Each page is its own source, so one breaking doesn't
+affect the others:
+
+| Source | Page |
+| --- | --- |
+| Spotlight Series | `magic.gg/spotlight` |
+| MagicCons, Pro Tours, Worlds | the yearly announcement, found through the "MagicCons in &lt;year&gt;" link in magic.gg's menu |
+| Regional Championships | the "Regional Championship Promos" articles listed on `magic.gg/news` |
+| Callings, Pro Tours, Worlds (FAB) | `fabtcg.com/organised-play` (blocked from the cluster, like the locator) |
+
+The pages are matched on their wording, since magic.gg's CSS classes change
+with every release. If a source keeps logging `empty` or `failed`, its page was
+probably reworded. They only publish days, so a big event is stored with
+`startTime` at noon UTC on its first day plus an `endDate`, and clients never
+show an hour for it. `eventType` is always `big_event`; `bigEventType` holds the
+kind, and is only used to group the Big Events tab. `GET /api/events` leaves big
+events out unless asked (`include=big_events`), because Android builds up to 13
+crash on event types they don't know. Later builds ignore unknown types.
+
 **Wizards' raw API gives no country field at all** (FAB's does — a plain ISO
 alpha-2 code like `"RO"`). `syncEvents.ts` backfills it via reverse geocoding
 (`backend/src/geo/nominatim.ts`, Nominatim's `/reverse`, rate-limited to
@@ -146,7 +169,7 @@ it's gitignored like `.env`.
 Useful endpoints (full interactive docs at `GET /api/docs`):
 
 - `GET /api/health`
-- `GET /api/events?game=mtg,fab&type=prerelease,rcq,store_championship,skirmish,pro_quest,battlegrounds,road_to_nationals&from=&to=`
+- `GET /api/events?game=mtg,fab&type=prerelease,rcq,store_championship,skirmish,pro_quest,battlegrounds,road_to_nationals,big_event&include=big_events&from=&to=`
 - `GET /api/events/:id`
 - `GET /api/meta` — origin location + search radius
 - `POST /api/sync` — manual re-sync, requires header `x-sync-token: <SYNC_TOKEN>`
@@ -417,7 +440,8 @@ whose `.env.sync` points at the production database.
 
 ```
 backend/src/
-  sources/        wizardsLocator.ts, fabLocator.ts, normalize.ts, timezones.ts
+  sources/        wizardsLocator.ts, fabLocator.ts, magicBigEvents.ts, fabBigEvents.ts,
+                  normalize.ts, timezones.ts
   db/             Drizzle schema (events, users, trips, tripEvents) + Postgres client + migration runner
   jobs/           syncEvents.ts (fetch → normalize → upsert → prune stale → notify),
                   runOnce.ts (standalone entrypoint — migrate, sync once, exit;
@@ -428,7 +452,7 @@ backend/src/
   auth/           google.ts (verify ID token), jwt.ts (session tokens), middleware.ts (requireAuth)
   api/            Express app + routes (events, auth, me, trips) + OpenAPI spec — serves only, never fetches
 app/
-  app/           expo-router screens: (tabs)/index (calendar), (tabs)/trips,
+  app/           expo-router screens: (tabs)/index (calendar), (tabs)/big-events, (tabs)/trips,
                  (tabs)/profile, event/[id], trip/[id]
   src/           api client + react-query hooks, components, theme, auth/filter state
 ```

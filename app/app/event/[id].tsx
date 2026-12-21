@@ -6,6 +6,8 @@ import { AddToTripSheet } from "../../src/components/AddToTripSheet";
 import { useTheme } from "../../src/theme/ThemeContext";
 import { EVENT_TYPE_COLORS, EVENT_TYPE_EMOJI, GAME_EMOJI } from "../../src/theme/palette";
 import { EVENT_TYPE_LABELS, GAME_LABELS } from "../../src/types";
+import { countryLabel } from "../../src/utils/countryDisplay";
+import { formatDays } from "../../src/utils/eventDates";
 import { formatDistanceKm } from "../../src/utils/format";
 
 function formatDateTime(iso: string, timezone: string | null): string {
@@ -65,16 +67,23 @@ export default function EventDetailScreen() {
 
         <Text style={[styles.title, { color: colors.text }]}>{event.title}</Text>
         <Text style={[styles.dateTime, { color: colors.textSecondary }]}>
-          {formatDateTime(event.startTime, event.timezone)}
+          {event.endDate ? formatDays(event, "long") : formatDateTime(event.startTime, event.timezone)}
         </Text>
         {distanceLabel ? (
           <Text style={[styles.distance, { color: colors.textSecondary }]}>📍 {distanceLabel} from Timișoara</Text>
         ) : null}
 
         <View style={[styles.section, { borderTopColor: colors.border }]}>
-          <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Store</Text>
-          <Text style={[styles.sectionValue, { color: colors.text }]}>{event.storeName}</Text>
+          <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
+            {event.eventType === "big_event" ? "Location" : "Store"}
+          </Text>
+          {event.storeName ? (
+            <Text style={[styles.sectionValue, { color: colors.text }]}>{event.storeName}</Text>
+          ) : null}
           <Text style={[styles.sectionValue, { color: colors.text }]}>{event.address}</Text>
+          {event.eventType === "big_event" && event.country ? (
+            <Text style={[styles.sectionValue, { color: colors.text }]}>{countryLabel(event.country)}</Text>
+          ) : null}
         </View>
 
         {event.format ? (

@@ -1,11 +1,11 @@
-import { doublePrecision, index, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+import { date, doublePrecision, index, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 
 export const events = pgTable(
   "events",
   {
     id: text("id").primaryKey(),
     game: text("game").notNull(), // "mtg" | "fab"
-    eventType: text("event_type").notNull(), // "prerelease" | "rcq" | "store_championship" | "skirmish" | "pro_quest" | "battlegrounds" | "road_to_nationals"
+    eventType: text("event_type").notNull(), // "prerelease" | "rcq" | "store_championship" | "skirmish" | "pro_quest" | "battlegrounds" | "road_to_nationals" | "big_event"
     title: text("title").notNull(),
     storeName: text("store_name").notNull(),
     address: text("address").notNull(),
@@ -13,6 +13,10 @@ export const events = pgTable(
     lat: doublePrecision("lat"),
     lng: doublePrecision("lng"),
     startTime: timestamp("start_time", { withTimezone: true }).notNull(),
+    // Only set for event_type "big_event": its last day, and which kind it is
+    // ("regional_championship" | "spotlight_series" | "magiccon" | "pro_tour" | "world_championship" | "calling")
+    endDate: date("end_date", { mode: "string" }),
+    bigEventType: text("big_event_type"),
     timezone: text("timezone"),
     distanceKm: doublePrecision("distance_km"),
     priceAmount: doublePrecision("price_amount"),
@@ -82,7 +86,7 @@ export const notificationSubscriptions = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    eventType: text("event_type").notNull(), // "prerelease" | "rcq" | "store_championship" | "skirmish" | "pro_quest" | "battlegrounds" | "road_to_nationals"
+    eventType: text("event_type").notNull(), // "prerelease" | "rcq" | "store_championship" | "skirmish" | "pro_quest" | "battlegrounds" | "road_to_nationals" | "big_event"
   },
   (table) => [primaryKey({ columns: [table.userId, table.eventType] })]
 );

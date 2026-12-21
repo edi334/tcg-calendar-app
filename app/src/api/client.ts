@@ -1,8 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getApiUrl } from "../config/runtimeConfig";
 import { useAuth } from "../state/auth";
 import { useToast } from "../state/toast";
-import type { EventType, Game, SearchMeta, TcgEvent, Trip, User } from "../types";
+import { EVENT_TYPE_LABELS, type EventType, type Game, type SearchMeta, type TcgEvent, type Trip, type User } from "../types";
 
 const API_URL = getApiUrl();
 
@@ -31,19 +31,26 @@ async function authedFetchJson<T>(path: string, token: string, init?: RequestIni
   return res.json() as Promise<T>;
 }
 
+// The server can get new event types before an installed app does. Those have
+// no label or color here, so leave them out instead of crashing on them.
+function onlyKnownTypes(events: TcgEvent[]): TcgEvent[] {
+  return events.filter((e) => e.eventType in EVENT_TYPE_LABELS);
+}
+
 function buildEventsQuery(filters: EventFilters): string {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ include: "big_events" });
   if (filters.games?.length) params.set("game", filters.games.join(","));
   if (filters.types?.length) params.set("type", filters.types.join(","));
-  const qs = params.toString();
-  return qs ? `/api/events?${qs}` : "/api/events";
+  return `/api/events?${params}`;
 }
 
 export function useEvents(filters: EventFilters) {
   return useQuery({
     queryKey: ["events", filters],
-    queryFn: () => fetchJson<TcgEvent[]>(buildEventsQuery(filters)),
+    queryFn: async () => onlyKnownTypes(await fetchJson<TcgEvent[]>(buildEventsQuery(filters))),
     staleTime: 5 * 60 * 1000,
+    // Keeps the calendar mounted, and so on the same month, while a changed filter loads.
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -105,7 +112,10 @@ export function useTrips() {
   const { token } = useAuth();
   return useQuery({
     queryKey: ["trips", token],
-    queryFn: () => authedFetchJson<Trip[]>("/api/trips", token!),
+    queryFn: async () => {
+      const trips = await authedFetchJson<Trip[]>("/api/trips", token!);
+      return trips.map((t) => ({ ...t, events: onlyKnownTypes(t.events) }));
+    },
     enabled: !!token,
   });
 }
