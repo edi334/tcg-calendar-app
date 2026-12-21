@@ -63,7 +63,9 @@ export async function fetchSpotlightSeries(): Promise<NormalizedEvent[]> {
 
 // The yearly announcement lists "MagicCon: Detroit: February 26–28, 2027",
 // then each tournament as "Pro Tour Nauctis at MagicCon: Detroit" with its
-// format and dates nested below.
+// format and dates nested below. The Limited Championship isn't at a MagicCon
+// and only gets a sentence: "the 2027 Magic Limited Championship will take
+// place on June 18–20, 2027, in Minneapolis, Minnesota."
 export function parseMagicConArticle(html: string, url: string): NormalizedEvent[] {
   const $ = cheerio.load(html);
   const found: NormalizedEvent[] = [];
@@ -108,6 +110,24 @@ export function parseMagicConArticle(html: string, url: string): NormalizedEvent
         venue: `MagicCon: ${city}`,
         location: city,
         format: details.find((d) => !parseDateRange(d)),
+        sourceUrl: url,
+      })
+    );
+  });
+
+  $("p").each((_, el) => {
+    const match = /Magic Limited Championship will take place on (.+? \d{4}), in ([^.]+)\./.exec(clean($(el).text()));
+    const dates = match && parseDateRange(match[1]);
+    if (!match || !dates) return;
+    found.push(
+      bigEvent({
+        game: "mtg",
+        bigEventType: "limited_championship",
+        key: `limited-championship-${dates.start.slice(0, 4)}`,
+        title: "Magic Limited Championship",
+        dates,
+        location: match[2],
+        format: "Limited",
         sourceUrl: url,
       })
     );

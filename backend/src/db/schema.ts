@@ -14,7 +14,7 @@ export const events = pgTable(
     lng: doublePrecision("lng"),
     startTime: timestamp("start_time", { withTimezone: true }).notNull(),
     // Only set for event_type "big_event": its last day, and which kind it is
-    // ("regional_championship" | "spotlight_series" | "magiccon" | "pro_tour" | "world_championship" | "calling")
+    // ("regional_championship" | "spotlight_series" | "magiccon" | "pro_tour" | "world_championship" | "limited_championship" | "calling" | "world_premiere")
     endDate: date("end_date", { mode: "string" }),
     bigEventType: text("big_event_type"),
     timezone: text("timezone"),

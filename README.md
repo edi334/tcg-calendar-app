@@ -8,8 +8,9 @@ that matter:
 - **Flesh and Blood**: Prerelease, Skirmish, Pro Quest, Battlegrounds,
   Road to Nationals
 - **Big Events**, worldwide and spanning several days: Magic's World
-  Championship, Pro Tours, MagicCons, Spotlight Series and Regional
-  Championships; Flesh and Blood's World Championship, Pro Tours and Callings
+  Championship, Pro Tours, Limited Championship, MagicCons, Spotlight Series
+  and Regional Championships; Flesh and Blood's World Championship, Pro Tours,
+  Callings and World Premieres
 
 Sign in with Google to set a home address and build **Trips** — named groups of
 one or more events — with a one-tap "Drive there" button that opens Google Maps
@@ -27,7 +28,7 @@ Two parts:
   server — see "Running the backend" below.
 - **`app/`** — an Expo (React Native) app — iOS, Android, and Web from one
   codebase — with a month calendar view, an agenda list, filters, a Big Events
-  tab (grouped by kind, filterable by continent), a Trips tab, and a Profile tab.
+  tab (grouped by kind or by month, filterable by continent), a Trips tab, and a Profile tab.
 
 ## How the data is sourced
 
@@ -96,9 +97,9 @@ affect the others:
 | Source | Page |
 | --- | --- |
 | Spotlight Series | `magic.gg/spotlight` |
-| MagicCons, Pro Tours, Worlds | the yearly announcement, found through the "MagicCons in &lt;year&gt;" link in magic.gg's menu |
+| MagicCons, Pro Tours, Worlds, Limited Championship | the yearly announcement, found through the "MagicCons in &lt;year&gt;" link in magic.gg's menu |
 | Regional Championships | the "Regional Championship Promos" articles listed on `magic.gg/news` |
-| Callings, Pro Tours, Worlds (FAB) | `fabtcg.com/organised-play` (blocked from the cluster, like the locator) |
+| Callings, Pro Tours, Worlds, World Premieres (FAB) | `fabtcg.com/organised-play` (blocked from the cluster, like the locator) |
 
 The pages are matched on their wording, since magic.gg's CSS classes change
 with every release. If a source keeps logging `empty` or `failed`, its page was

@@ -28,14 +28,14 @@ export const DEFAULT_SOURCES: EventSource[] = [
   {
     name: "mtg-magiccon",
     game: "mtg",
-    bigEventTypes: ["magiccon", "pro_tour", "world_championship"],
+    bigEventTypes: ["magiccon", "pro_tour", "world_championship", "limited_championship"],
     fetch: fetchMagicConsAndProTours,
   },
   { name: "mtg-regional", game: "mtg", bigEventTypes: ["regional_championship"], fetch: fetchRegionalChampionships },
   {
     name: "fab-world-tour",
     game: "fab",
-    bigEventTypes: ["calling", "pro_tour", "world_championship"],
+    bigEventTypes: ["calling", "pro_tour", "world_championship", "world_premiere"],
     fetch: fetchFabWorldTour,
   },
 ];

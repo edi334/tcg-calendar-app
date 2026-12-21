@@ -43,7 +43,16 @@ const eventSchema = {
     bigEventType: {
       type: "string",
       nullable: true,
-      enum: ["regional_championship", "spotlight_series", "magiccon", "pro_tour", "world_championship", "calling"],
+      enum: [
+        "regional_championship",
+        "spotlight_series",
+        "magiccon",
+        "pro_tour",
+        "world_championship",
+        "limited_championship",
+        "calling",
+        "world_premiere",
+      ],
     },
     timezone: { type: "string", nullable: true },
     distanceKm: { type: "number", nullable: true, description: "Distance from ORIGIN_QUERY in kilometers" },

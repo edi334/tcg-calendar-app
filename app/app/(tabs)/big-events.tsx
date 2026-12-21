@@ -5,9 +5,9 @@ import { Chip } from "../../src/components/Chip";
 import { EventCard } from "../../src/components/EventCard";
 import { useTheme } from "../../src/theme/ThemeContext";
 import { GAME_EMOJI } from "../../src/theme/palette";
-import { BIG_EVENT_GROUPS, GAME_LABELS, type Game } from "../../src/types";
+import { BIG_EVENT_GROUPS, GAME_LABELS, type Game, type TcgEvent } from "../../src/types";
 import { CONTINENT_EMOJI, CONTINENT_ORDER, continentOf, type Continent } from "../../src/utils/continents";
-import { lastDay } from "../../src/utils/eventDates";
+import { lastDay, startDay } from "../../src/utils/eventDates";
 
 const GAMES: Game[] = ["mtg", "fab"];
 
@@ -15,9 +15,43 @@ function toggled<T>(list: T[], item: T): T[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 }
 
+interface Section {
+  key: string;
+  label: string;
+  data: TcgEvent[];
+}
+
+// Events arrive ordered by date, so both groupings keep that order inside
+// each section.
+function groupByType(events: TcgEvent[]): Section[] {
+  return BIG_EVENT_GROUPS.map(({ game, type, label }) => ({
+    key: `${game}-${type}`,
+    label: `${GAME_EMOJI[game]} ${label}`,
+    data: events.filter((e) => e.game === game && e.bigEventType === type),
+  })).filter((s) => s.data.length > 0);
+}
+
+function groupByMonth(events: TcgEvent[]): Section[] {
+  const sections: Section[] = [];
+  for (const event of events) {
+    const month = startDay(event).slice(0, 7);
+    if (sections.at(-1)?.key !== month) {
+      const label = new Date(`${month}-01T00:00:00Z`).toLocaleDateString(undefined, {
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+      sections.push({ key: month, label, data: [] });
+    }
+    sections.at(-1)!.data.push(event);
+  }
+  return sections;
+}
+
 export default function BigEventsScreen() {
   const { colors } = useTheme();
   const { data, isLoading, isError } = useEvents({ types: ["big_event"] });
+  const [byDate, setByDate] = useState(false);
   // As on the calendar: nothing picked means everything is shown.
   const [games, setGames] = useState<Game[]>([]);
   const [continents, setContinents] = useState<Continent[]>([]);
@@ -40,17 +74,16 @@ export default function BigEventsScreen() {
         (continents.length === 0 || (continent != null && continents.includes(continent)))
       );
     });
-    return BIG_EVENT_GROUPS.map(({ game, type, label }) => ({
-      key: `${game}-${type}`,
-      game,
-      label,
-      data: visible.filter((e) => e.game === game && e.bigEventType === type),
-    })).filter((s) => s.data.length > 0);
-  }, [upcoming, games, continents]);
+    return byDate ? groupByMonth(visible) : groupByType(visible);
+  }, [upcoming, games, continents, byDate]);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={[styles.filters, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
+        <View style={styles.chipRow}>
+          <Chip label="By type" emoji="🗂️" active={!byDate} onPress={() => setByDate(false)} />
+          <Chip label="By date" emoji="📅" active={byDate} onPress={() => setByDate(true)} />
+        </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
           {GAMES.map((g) => (
             <Chip
@@ -83,7 +116,7 @@ export default function BigEventsScreen() {
         renderSectionHeader={({ section }) => (
           <View style={[styles.sectionHeader, { backgroundColor: colors.background }]}>
             <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              {GAME_EMOJI[section.game]} {section.label}
+              {section.label}
             </Text>
             <Text style={[styles.sectionCount, { color: colors.textSecondary }]}>{section.data.length}</Text>
           </View>
@@ -110,7 +143,7 @@ export default function BigEventsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   filters: { gap: 8, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
-  chipRow: { gap: 8, paddingHorizontal: 12 },
+  chipRow: { flexDirection: "row", gap: 8, paddingHorizontal: 12 },
   list: { paddingHorizontal: 12, paddingBottom: 32 },
   sectionHeader: { flexDirection: "row", alignItems: "baseline", gap: 8, paddingTop: 18, paddingBottom: 8 },
   sectionTitle: { fontSize: 17, fontWeight: "800" },

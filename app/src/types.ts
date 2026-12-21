@@ -16,7 +16,9 @@ export type BigEventType =
   | "magiccon"
   | "pro_tour"
   | "world_championship"
-  | "calling";
+  | "limited_championship"
+  | "calling"
+  | "world_premiere";
 
 export interface TcgEvent {
   id: string;
@@ -85,10 +87,12 @@ export const EVENT_TYPE_LABELS: Record<EventType, string> = {
 export const BIG_EVENT_GROUPS: Array<{ game: Game; type: BigEventType; label: string }> = [
   { game: "mtg", type: "world_championship", label: "Magic World Championship" },
   { game: "mtg", type: "pro_tour", label: "Magic Pro Tours" },
+  { game: "mtg", type: "limited_championship", label: "Magic Limited Championship" },
   { game: "mtg", type: "magiccon", label: "MagicCons" },
   { game: "mtg", type: "spotlight_series", label: "Spotlight Series" },
   { game: "mtg", type: "regional_championship", label: "Regional Championships" },
   { game: "fab", type: "world_championship", label: "FAB World Championship" },
   { game: "fab", type: "pro_tour", label: "FAB Pro Tours" },
   { game: "fab", type: "calling", label: "Callings" },
+  { game: "fab", type: "world_premiere", label: "World Premieres" },
 ];

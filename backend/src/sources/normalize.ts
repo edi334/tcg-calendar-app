@@ -18,7 +18,9 @@ export type BigEventType =
   | "magiccon"
   | "pro_tour"
   | "world_championship"
-  | "calling";
+  | "limited_championship"
+  | "calling"
+  | "world_premiere";
 
 export interface NormalizedEvent {
   id: string;

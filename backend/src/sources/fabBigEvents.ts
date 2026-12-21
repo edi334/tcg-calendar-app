@@ -6,11 +6,11 @@ import type { BigEventType, NormalizedEvent } from "./normalize.js";
 
 const WORLD_TOUR_URL = "https://fabtcg.com/organised-play/";
 
-// World Premieres are on the same page but aren't tracked.
 const TITLE_TYPES: Array<{ pattern: RegExp; type: BigEventType }> = [
   { pattern: /world championship/i, type: "world_championship" },
   { pattern: /pro tour/i, type: "pro_tour" },
   { pattern: /calling/i, type: "calling" },
+  { pattern: /world premiere/i, type: "world_premiere" },
 ];
 
 // Each event is a card: "Calling: Toulouse" over "Apr 2-4, 2027 / MEETT
